@@ -77,6 +77,14 @@ describe("following a terminal", () => {
 		assert.deepEqual(terminal.seen, ["detached", "prompt: ok\n"]);
 	});
 
+	it("reports only the last 30 lines", async () => {
+		const terminal = await followed();
+		terminal.print(Array.from({ length: 100 }, (_, i) => `line ${i + 1}\n`).join(""));
+		await terminal.exit(0);
+		const expected = Array.from({ length: 30 }, (_, i) => `line ${i + 71}\n`).join("");
+		assert.equal(terminal.seen.at(-1), `exited 0: ${expected}`);
+	});
+
 	it("counts a command it never saw as finished only after a grace period", async () => {
 		const terminal = await followed();
 		await terminal.pass(3);

@@ -6,6 +6,9 @@ import type { KeptTerminals } from "@earendil-works/pi-roam/v1/server/environmen
 const POLL_MS = 1000;
 /** How long a shell may sit at its prompt before a command that was never seen counts as finished. */
 const START_GRACE_MS = 3000;
+/** How much output a report carries: the agent can read the terminal for more. */
+const TAIL_LINES = 30;
+/** A bound on those lines, and on output with none. */
 const TAIL_CHARS = 4000;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal escape sequences
 const ESCAPES = /\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b.|\r/g;
@@ -49,7 +52,12 @@ export async function followTerminal(
 	let prompts = 0;
 	let polling = false;
 	let stopped = false;
-	const tail = () => output.replace(ESCAPES, "").slice(-TAIL_CHARS);
+	const tail = () => {
+		const lines = output.replace(ESCAPES, "").split("\n");
+		// A final newline leaves an empty last piece, which is no line.
+		const count = lines.at(-1) === "" ? TAIL_LINES + 1 : TAIL_LINES;
+		return lines.slice(-count).join("\n").slice(-TAIL_CHARS);
+	};
 	const terminal = await terminals.attach({
 		scope,
 		id,
