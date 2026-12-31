@@ -84,7 +84,8 @@ export default defineFacet((host, self) => {
 				"Watches `command` in a terminal and wakes the main agent when it finishes (the prompt returns or the " +
 				"terminal exits), is closed or stopped, and once each when it has printed nothing for `idle` seconds " +
 				"(default 300) or still runs after `timeout` seconds. Without `window`, first runs `command` in a new " +
-				"terminal without showing its pane to people; close that terminal once you are done with its output. " +
+				"terminal without showing its pane to people. Leave that terminal open, so they can read its output; close " +
+				"it only when asked, or to stay within the limit of running terminals. " +
 				"With `window`, watches what already runs there, `command` shown to people. A command the shell runs " +
 				"itself (a builtin such as `read` or `wait`, a sourced script) looks finished: run it through `bash -c`. " +
 				"On Windows only an exit ends it.",
