@@ -18,7 +18,7 @@ export default defineFacet((host, self) => {
 		instructions:
 			"After starting a long command with the terminal tools, call watch on its window and end your turn. " +
 			"Never poll or sleep; a message reaches the main agent when there is something to see. Opening a terminal " +
-			"shows its pane to people, so send the command to an open one at its prompt when there is one.",
+			"shows its pane to people, so send the command to one you opened that is at its prompt, when there is one.",
 	});
 	contribute(host, wakePlugin.id("agent"), (self) => {
 		const session = self.registry(WorkerRuntime).value.session;

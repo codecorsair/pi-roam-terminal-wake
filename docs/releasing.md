@@ -11,4 +11,11 @@ If staging fails, fix the cause and rerun the GitHub run. If the tag itself is w
 
 ## One-time npm setup
 
+A trusted publisher can only be set up for a package that exists, so publish the first version by hand, from a clean `main`:
+
+```sh
+bash scripts/check.sh /tmp/terminal-wake-pack
+npm publish /tmp/terminal-wake-pack/*.tgz --access=public
+```
+
 For each package this repository publishes, its trusted publisher on npmjs.com is: GitHub Actions, user `codecorsair`, repository `pi-roam-terminal-wake`, workflow `publish.yml`, no environment, **stage only**. npm expects a first publish within two days of setting it up.
