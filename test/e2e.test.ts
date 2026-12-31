@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { appendFile, cp, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { after, before, it } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -20,8 +20,11 @@ import {
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+// Pi Roam may be installed inside the plugin's folder or beside it (the release check).
+const ENTRY = fileURLToPath(import.meta.resolve("@earendil-works/pi-roam/v1"));
+const MODULES = ENTRY.slice(0, ENTRY.lastIndexOf(`${sep}@earendil-works${sep}`));
 const BUILT_IN = ["terminals", "environments", "tools"].map((name) =>
-	join(ROOT, "node_modules/@earendil-works/pi-roam/plugins", name),
+	join(MODULES, "@earendil-works/pi-roam/plugins", name),
 );
 
 let plugin: string;
@@ -36,7 +39,7 @@ before(async () => {
 	for (const name of await readdir(ROOT)) {
 		if (/\.(ts|tsx|css|json)$/.test(name)) await cp(join(ROOT, name), join(plugin, name));
 	}
-	await symlink(join(ROOT, "node_modules"), join(plugin, "node_modules"));
+	await symlink(MODULES, join(plugin, "node_modules"));
 	server = await testServer({ plugins: [plugin, TEST_MODEL_PROVIDER] }, context);
 	// An agent needs a machine to open a terminal on: this device, whose id a first agent looks up.
 	const options = { plugins: [plugin, ...BUILT_IN] };

@@ -1,7 +1,35 @@
 {
-	"name": "jbcode-terminal-wake",
+	"name": "@jbcode/pi-roam-terminal-wake",
 	"version": "0.1.0",
 	"type": "module",
+	"description": "Pi Roam plugin: wake the agent when a command in a terminal finishes, goes silent or times out.",
+	"license": "MIT",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"files": [
+		"plugin.json",
+		"plugin.ts",
+		"contract.ts",
+		"follow.ts",
+		"monitor.ts",
+		"server.ts",
+		"store.ts",
+		"web.module.css",
+		"web.tsx",
+		"worker.ts",
+		"README.md",
+		"CHANGELOG.md",
+		"LICENSE"
+	],
+	"publishConfig": {
+		"registry": "https://registry.npmjs.org/",
+		"access": "public"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/codecorsair/pi-roam-terminal-wake.git"
+	},
 	"exports": {
 		"./contract": "./contract.ts"
 	},
@@ -12,7 +40,7 @@
 		"@earendil-works/pi-roam": "^1.10.0"
 	},
 	"devDependencies": {
-		"@earendil-works/pi-roam": "1.11.0",
+		"@earendil-works/pi-roam": "1.12.0",
 		"@biomejs/biome": "2.3.5",
 		"@testing-library/dom": "10.4.2",
 		"@testing-library/user-event": "14.6.14",
