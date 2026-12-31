@@ -148,8 +148,8 @@ class Watching {
 		// Not followed while it is killed, so its own end isn't reported.
 		this.#drop(id);
 		// A connection that fails throws here, to the person, and the watch stays. A removed machine answers nothing.
-		const at = await reachMachine(this.#things, this.#keep.value, session, row.machine, life).catch((error) => {
-			this.#follow(row);
+		const at = await reachMachine(this.#things, this.#keep.value, session, row.machine, life).catch(async (error) => {
+			await this.#followAgain(row, life);
 			throw error;
 		});
 		const terminals = at?.terminals;
@@ -160,7 +160,7 @@ class Watching {
 			await terminals.close(await this.#scope(life), id);
 		} catch (error) {
 			if ((error as { code?: string }).code !== "ENOENT") {
-				this.#follow(row);
+				await this.#followAgain(row, life);
 				throw error;
 			}
 		}
@@ -192,6 +192,11 @@ class Watching {
 	#drop(id: string): void {
 		this.#followed.get(id)?.stop();
 		this.#followed.delete(id);
+	}
+
+	/** Follows `row` again, unless it ended or a new watch replaced it meanwhile. */
+	async #followAgain(row: Watch, ctx: Ctx): Promise<void> {
+		if (await this.#stillRunning(row, ctx)) this.#follow(row);
 	}
 
 	/** Follows `row`, trying again with a growing wait while its machine can't be reached. */
@@ -290,7 +295,7 @@ class Watching {
 				if (listed.some(({ id }) => id === row.id)) reason = `the terminal exited with code ${end.code}`;
 			} catch {
 				// The connection dropped just after the exit: attached again, it reports the end again.
-				return this.#follow(row);
+				return this.#followAgain(row, this.#life!);
 			}
 		}
 		await this.#end(row, reason, tail);
@@ -313,8 +318,8 @@ class Watching {
 	}
 
 	/**
-	 * Wakes the session's agent, trying again while that fails. False when the monitor ended first: the next one does it,
-	 * and the request id places a message sent twice once.
+	 * Wakes the session's agent, trying again while that fails. False when the message is out of date, or the monitor ended
+	 * first: the next one sends it, and the request id places a message sent twice once.
 	 */
 	async #wake(row: Watch, reason: string, tail: string, event: string): Promise<boolean> {
 		const { session, id, number, command, startedAt, machine } = row;
