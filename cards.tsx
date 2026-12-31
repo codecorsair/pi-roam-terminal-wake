@@ -1,7 +1,7 @@
 // The transcript card of `watch`: a command it started in the background gets its terminal as a card, the pane never
 // having opened by itself.
 
-import { FileCard, IconButton } from "@earendil-works/elanor-react";
+import { FileCard, IconButton, Text } from "@earendil-works/elanor-react";
 import { agentTool, type FacetSelf } from "@earendil-works/pi-roam/v1";
 import type { TerminalSubject } from "@earendil-works/pi-roam/v1/terminals";
 import { OpenInFullIcon, TerminalIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
@@ -40,10 +40,21 @@ function TerminalCard({ call }: { readonly call: ItemCall }) {
 	);
 }
 
+/** `call`'s command as its label, from its subject once long arguments are kept only cut. */
+function commandOf(call: CardCall) {
+	const given = call.args.kind === "object" ? call.args.value.command : undefined;
+	return commandLabel(String(call.subject?.command ?? given ?? ""));
+}
+
+/** A done call's own row: its terminal's card, or, for one that started none, its line. */
+function WatchRow({ call }: { readonly call: ItemCall }) {
+	const { t } = useMessages(messages);
+	return started(call) === undefined ? <Text>{t("cardWatched", commandOf(call))}</Text> : <TerminalCard call={call} />;
+}
+
 export function watchToolCard(self: FacetSelf): void {
 	const label = (verb: "cardWatched" | "cardWatching") => (call: CardCall) => {
-		const given = call.args.kind === "object" ? call.args.value.command : undefined;
-		const command = commandLabel(String(call.subject?.command ?? given ?? ""));
+		const command = commandOf(call);
 		return { kind: "command" as const, verb: messages.message(verb, command), object: command };
 	};
 	toolCard(self, agentTool(WakeToolsKind.name, "watch"), {
@@ -52,9 +63,9 @@ export function watchToolCard(self: FacetSelf): void {
 		summary: (count, place) => ({ message: messages.message("cardSummary", count, place), count }),
 		hasResult: (call) => started(call) !== undefined,
 		result: TerminalCard,
-		// A row of its own only when it starts a terminal: watching a window has no card to show in the call's place.
-		// Cut arguments may have lost `window`; the card of a started terminal then shows at its script's place.
-		standalone: (args) => args.kind === "object" && args.value.window === undefined,
-		item: TerminalCard,
+		// A row of its own, as wide as the column, when it starts a terminal. Cut arguments may have lost `window`, so
+		// they get one too: in place at its script, a card would be held narrow.
+		standalone: (args) => args.kind === "cut" || args.value.window === undefined,
+		item: WatchRow,
 	});
 }

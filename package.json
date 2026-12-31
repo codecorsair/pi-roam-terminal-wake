@@ -1,6 +1,6 @@
 {
 	"name": "@jbcode/pi-roam-terminal-wake",
-	"version": "0.2.1",
+	"version": "0.2.2",
 	"type": "module",
 	"description": "Pi Roam plugin: wake the agent when a command in a terminal finishes, goes silent or times out.",
 	"license": "MIT",

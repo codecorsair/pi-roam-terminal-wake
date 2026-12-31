@@ -1,3 +1,7 @@
+## [0.2.2]
+
+- The card of a long command started in the background is as wide as the others.
+
 ## [0.2.1]
 
 - `watch` accepts commands longer than 200 characters. People and the wake message see the first 200.

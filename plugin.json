@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "jbcode.terminal-wake",
-	"version": "0.2.1",
+	"version": "0.2.2",
 	"title": "Terminal Wake",
 	"description": "Pi Roam plugin: wake the agent when a command in a terminal finishes, goes silent or times out.",
 	"requires": ["pi.harness", "pi.environments", "pi.sessions", "pi.terminals", "pi.transcript"]
