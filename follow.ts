@@ -46,6 +46,7 @@ export async function followTerminal(
 	let quiet = false;
 	let timedOut = false;
 	let sawJob = false;
+	let prompts = 0;
 	let polling = false;
 	let stopped = false;
 	const tail = () => output.replace(ESCAPES, "").slice(-TAIL_CHARS);
@@ -83,7 +84,9 @@ export async function followTerminal(
 		if (stopped) return;
 		const now = Date.now();
 		if (front?.kind === "job") sawJob = true;
-		if (front?.kind === "program" && (sawJob || now - attached >= START_GRACE_MS)) return end({ kind: "prompt" });
+		// Twice in a row, so the moment between two commands of a loop doesn't count.
+		prompts = front?.kind === "program" && (sawJob || now - attached >= START_GRACE_MS) ? prompts + 1 : 0;
+		if (prompts === 2) return end({ kind: "prompt" });
 		if (deadline !== undefined && !timedOut && now >= deadline) {
 			timedOut = true;
 			events.timedOut(tail());

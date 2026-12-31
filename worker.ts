@@ -27,7 +27,9 @@ export default defineFacet((host, self) => {
 			description:
 				"Watches terminal `window` running `command` (shown to people) and wakes the main agent when the command " +
 				"finishes (the prompt returns or the terminal exits), is closed or stopped, and once each when it has printed " +
-				"nothing for `idle` seconds (default 300) or still runs after `timeout` seconds.",
+				"nothing for `idle` seconds (default 300) or still runs after `timeout` seconds. A command the shell runs " +
+				"itself (a builtin such as `read` or `wait`, a sourced script) looks finished: run it through `bash -c`. " +
+				"On Windows only an exit ends it.",
 			parameters: obj(WatchInput),
 			structuredOutputSchema: obj({}),
 			replay: "unsafe",

@@ -2,7 +2,7 @@
 // how its terminals plugin names kept terminals, which the watch relies on.
 
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
+import { appendFile, cp, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -70,14 +70,15 @@ after(async () => {
 	}
 });
 
-it("finds a real terminal and wakes the session once its command finishes", { timeout: 60_000 }, async () => {
+/** Has the agent open a terminal running `command` and watch it. */
+async function watched(command: string) {
 	harness.respond([
 		fauxAssistantMessage(
 			[
 				fauxToolCall("codemode", {
 					code:
-						'const { window } = await tools.pi__terminals__tools__open({ command: "sleep 5; echo WOKEN-$((6 * 7))" }); ' +
-						'await tools.jbcode__terminal_wake__tools__watch({ window, command: "sleep 5" }); ' +
+						`const { window } = await tools.pi__terminals__tools__open({ command: "${command}" }); ` +
+						`await tools.jbcode__terminal_wake__tools__watch({ window, command: "${command}" }); ` +
 						'return "watching";',
 				}),
 			],
@@ -85,17 +86,42 @@ it("finds a real terminal and wakes the session once its command finishes", { ti
 		),
 		fauxAssistantMessage([fauxText("Waiting.")]),
 	]);
-	assert.equal((await harness.ask("Run it and tell me when it is done.", context)).status, "done");
-	assert.match(harness.results()[0]?.text ?? "", /watching/);
+	assert.equal((await harness.ask(`Run ${command}.`, context)).status, "done");
+	assert.match(harness.results().at(-1)?.text ?? "", /watching/);
+}
 
-	// A watch goes only once the session has taken its wake message. This harness runs its own worker, which messages
-	// from server code don't reach, so the store is what shows it.
+// A watch goes only once the session has taken its wake message. This harness runs its own worker, which messages from
+// server code don't reach, so the store is what shows it.
+async function running() {
 	const { WakeStore } = (await import(join(plugin, "store.ts"))) as typeof import("../store.ts");
-	const watches = () =>
-		server.host.root(async (ctx) => {
-			const store = await ctx.get(WakeStore, {});
-			return (await store.shown.ofSession.page({ session: harness.session }, 10, ctx)).items;
-		}, context);
-	assert.equal((await watches()).length, 1);
-	while ((await watches()).length > 0) await setTimeout(500);
+	return server.host.root(async (ctx) => {
+		const store = await ctx.get(WakeStore, {});
+		return (await store.shown.ofSession.page({ session: harness.session }, 10, ctx)).items;
+	}, context);
+}
+
+async function cleared() {
+	while ((await running()).length > 0) await setTimeout(500);
+}
+
+it("follows a real terminal across a restart until its command finishes", { timeout: 60_000 }, async () => {
+	await watched("sleep 8");
+	assert.equal((await running()).length, 1);
+	// An edit of the server code, applied, starts a new monitor.
+	await appendFile(join(plugin, "monitor.ts"), "\n// restarted\n");
+	await server.apply(context);
+	assert.equal((await running()).length, 1);
+	await cleared();
+});
+
+it("stops a watched command for a person", { timeout: 60_000 }, async () => {
+	await watched("sleep 600");
+	const [row] = await running();
+	assert.ok(row);
+	const { Monitor } = (await import(join(plugin, "monitor.ts"))) as typeof import("../monitor.ts");
+	await server.host.root(
+		async (ctx) => (await ctx.get(Monitor, {})).stop({ session: harness.session, id: row.id }, ctx),
+		context,
+	);
+	await cleared();
 });

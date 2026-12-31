@@ -72,12 +72,14 @@ describe("following a terminal", () => {
 		terminal.print("\x1b[32mok\x1b[0m\r\n");
 		terminal.run("program");
 		await terminal.pass(1);
+		assert.deepEqual(terminal.seen, []);
+		await terminal.pass(1);
 		assert.deepEqual(terminal.seen, ["detached", "prompt: ok\n"]);
 	});
 
 	it("counts a command it never saw as finished only after a grace period", async () => {
 		const terminal = await followed();
-		await terminal.pass(2);
+		await terminal.pass(3);
 		assert.deepEqual(terminal.seen, []);
 		await terminal.pass(1);
 		assert.deepEqual(terminal.seen, ["detached", "prompt: "]);
@@ -90,7 +92,7 @@ describe("following a terminal", () => {
 		assert.deepEqual(terminal.seen, ["quiet", "timed out"]);
 		terminal.print("more\n");
 		terminal.run("program");
-		await terminal.pass(1);
+		await terminal.pass(2);
 		assert.deepEqual(terminal.seen.slice(2), ["resumed", "detached", "prompt: more\n"]);
 	});
 

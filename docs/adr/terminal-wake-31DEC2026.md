@@ -15,11 +15,16 @@ Pi Roam's agents can run commands in terminals, but nothing wakes an agent when 
 - **Pass or fail is the agent's call**, read from the last output. No markers are added to commands.
 - **Silence and timeout** wake the agent once each, and the watch continues until the command is done.
 - **Stop** kills the terminal and its command at once and tells the agent a person did, so it does not wait forever. It needs the same machine access as typing in the terminal.
+- **A wake is retried until the session takes it.** A watch is removed only after that.
+- **Archived or removed sessions drop their watches.**
+- **The machine rule holds.** Watching needs the agents' Work on the machine, and output is left out once that is withdrawn.
 - **Only the main agent is woken.** Subagents come later.
 - **A chip by the composer** lists watched commands with elapsed time. It opens the terminal and can stop it.
 - **Watches survive** a server restart and a plugin apply.
 
 ## Consequences
+
+The prompt counts as back when the shell is in front of the terminal. A command the shell runs itself (a builtin, a sourced script) looks finished, and on Windows only an exit is seen.
 
 The plugin finds terminals through names internal to Pi Roam's terminals plugin: the kept terminals' scope `pi.terminals.kept:<pi>` and the `owner` and `number` fields of their tag. A Pi Roam update can break this, so `test/e2e.test.ts` covers it.
 

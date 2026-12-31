@@ -55,12 +55,24 @@ function WatchChip({ where: { session } }: ComposerButtonProps) {
 
 function SessionWatchChip({ session }: { readonly session: SessionId }) {
 	const state = useHeld(SessionWatches, { session }, READ_WATCHES);
-	const { t } = useMessages(messages);
-	const popup = usePopup();
 	const held = state.kind === "ready" ? state.held : undefined;
 	const action = useAction(held);
 	const rows = held?.data.watches.rows;
+	// Mounted only while something is watched, so its popover starts closed each time.
 	if (held === undefined || rows === undefined || rows.length === 0) return null;
+	return (
+		<WatchPopover
+			rows={rows}
+			error={action.error}
+			stop={(id) => void action.overlap((ctx) => held.plain.stop({ id }, ctx))}
+		/>
+	);
+}
+
+function WatchPopover(props: WatchesProps) {
+	const { t } = useMessages(messages);
+	const popup = usePopup();
+	const { rows } = props;
 	const quiet = rows.some((row) => row.quietSince !== 0);
 	return (
 		<Popover.Root popup={popup}>
@@ -82,11 +94,7 @@ function SessionWatchChip({ session }: { readonly session: SessionId }) {
 				<Popover.Positioner align="start" side="top" sideOffset={6}>
 					<Popover.Popup className={styles.popup} onMouseDown={(event) => event.stopPropagation()}>
 						<Popover.Title className={styles.title}>{t("title")}</Popover.Title>
-						<Watches
-							rows={rows}
-							error={action.error}
-							stop={(id) => void action.run((ctx) => held.plain.stop({ id }, ctx))}
-						/>
+						<Watches {...props} />
 					</Popover.Popup>
 				</Popover.Positioner>
 			</Popover.Portal>
@@ -94,16 +102,14 @@ function SessionWatchChip({ session }: { readonly session: SessionId }) {
 	);
 }
 
-/** The open list. It ticks once a second only while it is shown. */
-function Watches({
-	rows,
-	stop,
-	error,
-}: {
+type WatchesProps = {
 	readonly rows: readonly WatchRow[];
 	readonly stop: (id: string) => void;
 	readonly error: string | undefined;
-}) {
+};
+
+/** The open list. It ticks once a second only while it is shown. */
+function Watches({ rows, stop, error }: WatchesProps) {
 	const { t } = useMessages(messages);
 	const side = useSessionSide();
 	const [now, setNow] = useState(Date.now);

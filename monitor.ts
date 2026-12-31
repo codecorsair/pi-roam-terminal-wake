@@ -1,8 +1,10 @@
 // The server's one monitor: it follows every stored watch for as long as it lives and wakes the session's agent.
 // A restart or a plugin apply starts a new one, which follows the stored watches again.
 
+import { setTimeout as delay } from "node:timers/promises";
 import {
 	BACKGROUND_CONTEXT,
+	type Caller,
 	type Ctx,
 	contribute,
 	type FacetHost,
@@ -22,6 +24,8 @@ import {
 	type KeptTerminals,
 	MachineConnections,
 	type MachineKeep,
+	machineAccess,
+	machineAnswer,
 	reachMachine,
 } from "@earendil-works/pi-roam/v1/server/environments";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
@@ -86,7 +90,10 @@ class Watching {
 		let after: string | undefined;
 		do {
 			const page = await this.#store.stored.all.page({}, 100, ctx, after === undefined ? {} : { after });
-			for (const row of page.items) this.#follow(row);
+			for (const row of page.items) {
+				if (row.ending === "") this.#follow(row);
+				else this.#background(this.#finish(row));
+			}
 			after = page.next;
 		} while (after !== undefined);
 	}
@@ -102,6 +109,9 @@ class Watching {
 		ctx: Ctx,
 	): Promise<void> {
 		const { session, machine, window, command, idle, timeout } = asked;
+		if (!(await this.#agentsMayWork(session, machine, ctx))) {
+			throw invalid("args", "terminal wake: agents may not work on this machine");
+		}
 		const terminals = await this.#terminals(session, machine, ctx);
 		const found = (await terminals.list(await this.#scope(ctx))).find(({ tag }) => {
 			const { owner, number } = (tag ?? {}) as TerminalTag;
@@ -122,19 +132,37 @@ class Watching {
 			quietSince: 0,
 			toldQuiet: false,
 			toldTimeout: false,
+			ending: "",
+			tail: "",
 		};
 		await this.#store.put(row, ctx);
 		this.#follow(row);
 	}
 
-	async stop(session: SessionId, id: string, ctx: Ctx): Promise<void> {
-		const row = await this.#store.get({ session, id }, ctx);
-		if (row === null) return;
-		const terminals = await this.#terminals(session, row.machine, ctx);
+	/** Runs under the monitor's life: a person leaving the page must not cut it off half done. */
+	async stop(session: SessionId, id: string): Promise<void> {
+		const life = this.#life;
+		if (life === undefined) throw invalid("args", "terminal wake: restarting, try again");
+		const row = await this.#store.get({ session, id }, life);
+		if (row === null || row.ending !== "") return;
+		// Not followed while it is killed, so its own end isn't reported.
 		this.#drop(id);
-		await terminals.close(await this.#scope(ctx), id);
-		await this.#store.remove({ session, id }, ctx);
-		await this.#wake(row, "a person stopped it", "", "stopped");
+		let terminals: KeptTerminals;
+		try {
+			terminals = await this.#terminals(session, row.machine, life);
+		} catch {
+			// Out of reach: the watch must still be clearable.
+			return this.#end(row, "a person stopped watching it; its machine can't be reached, so it may still run", "");
+		}
+		try {
+			await terminals.close(await this.#scope(life), id);
+		} catch (error) {
+			if ((error as { code?: string }).code !== "ENOENT") {
+				this.#follow(row);
+				throw error;
+			}
+		}
+		await this.#end(row, "a person stopped it", "");
 	}
 
 	async #terminals(session: SessionId, machine: Watch["machine"], ctx: Ctx): Promise<KeptTerminals> {
@@ -145,6 +173,18 @@ class Watching {
 
 	async #scope(ctx: Ctx): Promise<string> {
 		return `${TERMINALS_SCOPE}:${await this.#things.pi({}, ctx)}`;
+	}
+
+	/** The machine rule for the session's agents (Work), as the terminal tools check it. */
+	async #agentsMayWork(session: SessionId, machine: Watch["machine"], ctx: Ctx): Promise<boolean> {
+		const agents: Caller = { kind: "agent", session };
+		return machineAccess(agents, await machineAnswer(this.#things, session, machine, agents, ctx)) === "use";
+	}
+
+	/** Whether the session is archived or removed: nobody is there to wake. */
+	async #gone(session: SessionId, ctx: Ctx): Promise<boolean> {
+		const [line] = await this.#things.archivedOf({ workspaces: [session] }, ctx);
+		return line === undefined || line.archived;
 	}
 
 	#drop(id: string): void {
@@ -165,30 +205,48 @@ class Watching {
 			const timer = setTimeout(() => this.#follow(row, Math.min(wait * 2, RETRY_MAX_MS)), wait);
 			followed.stop = () => clearTimeout(timer);
 		};
-		this.#attach(row, life, current).then(
-			(stop) => {
+		const start = async () => {
+			if (await this.#gone(row.session, life)) {
+				await this.#store.remove({ session: row.session, id: row.id, startedAt: row.startedAt }, life);
+				return;
+			}
+			const terminals = await this.#terminals(row.session, row.machine, life);
+			try {
+				const stop = await this.#attach(terminals, row.session, row.id, row.startedAt, current);
 				if (current()) followed.stop = stop;
 				else stop();
-			},
-			(error: { code?: string }) => {
+			} catch (error) {
 				// The kept terminal is gone: it ended and was closed while nothing followed it.
-				if (error.code === "ENOENT") this.#background(this.#ended(row, { kind: "closed" }, ""));
-				else retry();
-			},
-		);
+				if ((error as { code?: string }).code !== "ENOENT") throw error;
+				if (current()) await this.#end(row, "the terminal was closed", "");
+			}
+		};
+		start().catch(retry);
 	}
 
-	async #attach(row: Watch, life: Ctx, current: () => boolean): Promise<() => void> {
-		const { session, id, idle, timeout, startedAt } = row;
-		let { toldQuiet, toldTimeout } = row;
-		const terminals = await this.#terminals(session, row.machine, life);
+	async #attach(
+		terminals: KeptTerminals,
+		session: SessionId,
+		id: string,
+		startedAt: number,
+		current: () => boolean,
+	): Promise<() => void> {
+		const life = this.#life!;
+		// Read anew: a follower started again must know what has been said since the first.
+		const row = await this.#store.get({ session, id }, life);
+		if (row === null || row.startedAt !== startedAt || row.ending !== "") return () => {};
+		const exact = { session, id, startedAt };
+		const { idle, timeout } = row;
+		let { toldQuiet } = row;
+		// A new follower sees output as new, so what it was is not known to still hold.
+		if (row.quietSince !== 0) await this.#store.setQuiet({ ...exact, quietSince: 0 }, life);
 		return followTerminal(
 			terminals,
 			{
 				scope: await this.#scope(life),
 				id,
 				idleSeconds: idle,
-				deadline: timeout === 0 || toldTimeout ? undefined : startedAt + timeout * 1000,
+				deadline: timeout === 0 || row.toldTimeout ? undefined : startedAt + timeout * 1000,
 			},
 			{
 				quiet: (quietSince, tail) => {
@@ -196,57 +254,88 @@ class Watching {
 					toldQuiet ||= tell;
 					this.#background(
 						(async () => {
-							await this.#store.setQuiet({ session, id, quietSince, toldQuiet }, life);
-							if (tell) await this.#wake(row, `it has printed nothing for ${idle} s`, tail, "quiet");
+							await this.#store.setQuiet({ ...exact, quietSince }, life);
+							if (tell && (await this.#wake(row, `it has printed nothing for ${idle} s`, tail, "quiet"))) {
+								await this.#store.setTold({ ...exact, event: "quiet" }, life);
+							}
 						})(),
 					);
 				},
 				timedOut: (tail) => {
-					toldTimeout = true;
 					this.#background(
 						(async () => {
-							await this.#store.setToldTimeout({ session, id }, life);
-							await this.#wake(row, `it is still running after ${timeout} s`, tail, "timeout");
+							if (await this.#wake(row, `it is still running after ${timeout} s`, tail, "timeout")) {
+								await this.#store.setTold({ ...exact, event: "timeout" }, life);
+							}
 						})(),
 					);
 				},
 				ended: (end, tail) => {
 					if (!current()) return;
-					if (end.kind === "lost") this.#follow({ ...row, toldQuiet, toldTimeout });
-					else this.#background(this.#ended(row, end, tail));
+					if (end.kind === "lost") this.#follow(row);
+					else this.#background(this.#ended(terminals, row, end, tail));
 				},
 			},
 		);
 	}
 
-	async #ended(row: Watch, end: Exclude<End, { kind: "lost" }>, tail: string): Promise<void> {
-		const life = this.#life;
-		if (life === undefined) return;
-		this.#drop(row.id);
-		const reason =
-			end.kind === "prompt"
-				? "the command finished"
-				: end.kind === "exited"
-					? `the terminal exited with code ${end.code}`
-					: "the terminal was closed";
-		// Woken before the row goes: a restart in between sends it again, and the request id places it once.
-		await this.#wake(row, reason, tail, "ended");
-		await this.#store.remove({ session: row.session, id: row.id }, life);
+	async #ended(terminals: KeptTerminals, row: Watch, end: Exclude<End, { kind: "lost" }>, tail: string) {
+		let reason = end.kind === "prompt" ? "the command finished" : "the terminal was closed";
+		if (end.kind === "exited") {
+			// A closed terminal also reports an exit code (its program is killed), but it is no longer listed.
+			const listed = await terminals.list(await this.#scope(this.#life!));
+			if (listed.some(({ id }) => id === row.id)) reason = `the terminal exited with code ${end.code}`;
+		}
+		await this.#end(row, reason, tail);
 	}
 
-	async #wake({ session, id, number, command, startedAt }: Watch, reason: string, tail: string, event: string) {
-		const output = tail === "" ? "" : `\n\nLast output:\n\`\`\`\n${tail}\n\`\`\``;
-		await this.#runtime.value.host.root(async (root) => {
-			await (await root.get(SessionControl, { session })).send(
-				{
-					text: `Terminal ${number} (\`${command}\`): ${reason}.${output}`,
-					author: { kind: "plugin", plugin: wakePlugin.name, name: "Terminal Wake" },
-					requestId: `${id}:${startedAt}:${event}`,
-					whenBusy: "steer",
-				},
-				root,
-			);
-		}, BACKGROUND_CONTEXT);
+	/** Stops following `row` and keeps what to tell until the session has taken it. */
+	async #end({ session, id, startedAt }: Watch, ending: string, tail: string): Promise<void> {
+		const life = this.#life;
+		if (life === undefined) return;
+		const ended = await this.#store.end({ session, id, startedAt, ending, tail }, life);
+		if (ended === null) return;
+		this.#drop(id);
+		this.#background(this.#finish(ended));
+	}
+
+	async #finish(row: Watch): Promise<void> {
+		const life = this.#life;
+		if (life === undefined || !(await this.#wake(row, row.ending, row.tail, "ended"))) return;
+		await this.#store.remove({ session: row.session, id: row.id, startedAt: row.startedAt }, life);
+	}
+
+	/**
+	 * Wakes the session's agent, trying again while that fails. False when the monitor ended first: the next one does it,
+	 * and the request id places a message sent twice once.
+	 */
+	async #wake(row: Watch, reason: string, tail: string, event: string): Promise<boolean> {
+		const { session, id, number, command, startedAt, machine } = row;
+		for (let wait = RETRY_FIRST_MS; this.#life !== undefined; wait = Math.min(wait * 2, RETRY_MAX_MS)) {
+			const life = this.#life;
+			try {
+				if (await this.#gone(session, life)) return true;
+				// Output is only for agents that may still work on its machine.
+				const shown = tail !== "" && (await this.#agentsMayWork(session, machine, life));
+				const output = shown ? `\n\nLast output:\n\`\`\`\n${tail}\n\`\`\`` : "";
+				await this.#runtime.value.host.root(async (root) => {
+					await (await root.get(SessionControl, { session })).send(
+						{
+							text: `Terminal ${number} (\`${command}\`): ${reason}.${output}`,
+							author: { kind: "plugin", plugin: wakePlugin.name, name: "Terminal Wake" },
+							requestId: `${id}:${startedAt}:${event}`,
+							whenBusy: "steer",
+						},
+						root,
+					);
+				}, BACKGROUND_CONTEXT);
+				return true;
+			} catch (error) {
+				if (this.#life !== undefined) console.error("terminal wake: could not wake the agent", error);
+				await delay(wait, undefined, { ref: false });
+			}
+		}
+		return false;
 	}
 
 	#background(work: Promise<unknown>): void {
@@ -277,8 +366,8 @@ export function serveMonitor(host: FacetHost<PiRoamPrincipal>): void {
 				await watching.watch(asked, ctx);
 				return {};
 			},
-			stop: async ({ session, id }, ctx) => {
-				await watching.stop(session, id, ctx);
+			stop: async ({ session, id }) => {
+				await watching.stop(session, id);
 				return null;
 			},
 		};
