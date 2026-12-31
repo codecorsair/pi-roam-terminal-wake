@@ -147,12 +147,14 @@ class Watching {
 		if (row === null || row.ending !== "") return;
 		// Not followed while it is killed, so its own end isn't reported.
 		this.#drop(id);
-		let terminals: KeptTerminals;
-		try {
-			terminals = await this.#terminals(session, row.machine, life);
-		} catch {
-			// Out of reach: the watch must still be clearable.
-			return this.#end(row, "a person stopped watching it; its machine can't be reached, so it may still run", "");
+		// A connection that fails throws here, to the person, and the watch stays. A removed machine answers nothing.
+		const at = await reachMachine(this.#things, this.#keep.value, session, row.machine, life).catch((error) => {
+			this.#follow(row);
+			throw error;
+		});
+		const terminals = at?.terminals;
+		if (terminals === undefined) {
+			return this.#end(row, "a person stopped watching it; its machine is gone, so it may still run", "");
 		}
 		try {
 			await terminals.close(await this.#scope(life), id);
@@ -283,8 +285,13 @@ class Watching {
 		let reason = end.kind === "prompt" ? "the command finished" : "the terminal was closed";
 		if (end.kind === "exited") {
 			// A closed terminal also reports an exit code (its program is killed), but it is no longer listed.
-			const listed = await terminals.list(await this.#scope(this.#life!));
-			if (listed.some(({ id }) => id === row.id)) reason = `the terminal exited with code ${end.code}`;
+			try {
+				const listed = await terminals.list(await this.#scope(this.#life!));
+				if (listed.some(({ id }) => id === row.id)) reason = `the terminal exited with code ${end.code}`;
+			} catch {
+				// The connection dropped just after the exit: attached again, it reports the end again.
+				return this.#follow(row);
+			}
 		}
 		await this.#end(row, reason, tail);
 	}
@@ -315,6 +322,8 @@ class Watching {
 			const life = this.#life;
 			try {
 				if (await this.#gone(session, life)) return true;
+				// Said late, "still running" or "quiet" would contradict how it ended.
+				if (event !== "ended" && !(await this.#stillRunning(row, life))) return false;
 				// Output is only for agents that may still work on its machine.
 				const shown = tail !== "" && (await this.#agentsMayWork(session, machine, life));
 				const output = shown ? `\n\nLast output:\n\`\`\`\n${tail}\n\`\`\`` : "";
@@ -336,6 +345,11 @@ class Watching {
 			}
 		}
 		return false;
+	}
+
+	async #stillRunning({ session, id, startedAt }: Watch, ctx: Ctx): Promise<boolean> {
+		const row = await this.#store.get({ session, id }, ctx);
+		return row?.startedAt === startedAt && row.ending === "";
 	}
 
 	#background(work: Promise<unknown>): void {

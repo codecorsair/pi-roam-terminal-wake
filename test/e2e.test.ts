@@ -79,7 +79,7 @@ async function watched(command: string) {
 					code:
 						`const { window } = await tools.pi__terminals__tools__open({ command: "${command}" }); ` +
 						`await tools.jbcode__terminal_wake__tools__watch({ window, command: "${command}" }); ` +
-						'return "watching";',
+						'return "watching " + window;',
 				}),
 			],
 			{ stopReason: "toolUse" },
@@ -87,7 +87,27 @@ async function watched(command: string) {
 		fauxAssistantMessage([fauxText("Waiting.")]),
 	]);
 	assert.equal((await harness.ask(`Run ${command}.`, context)).status, "done");
-	assert.match(harness.results().at(-1)?.text ?? "", /watching/);
+	const window = harness
+		.results()
+		.at(-1)
+		?.text.match(/watching (\d+)/)?.[1];
+	assert.ok(window, harness.results().at(-1)?.text);
+	return Number(window);
+}
+
+/** The session's terminal `window`, as the agent's list shows it. */
+async function listed(window: number) {
+	harness.respond([
+		fauxAssistantMessage(
+			[fauxToolCall("codemode", { code: "return JSON.stringify(await tools.pi__terminals__tools__list({}));" })],
+			{ stopReason: "toolUse" },
+		),
+		fauxAssistantMessage([fauxText("Listed.")]),
+	]);
+	await harness.ask("Which terminals are there?", context);
+	const text = harness.results().at(-1)?.text ?? "";
+	const { windows } = JSON.parse(text.slice(text.indexOf("{"))) as { windows: { window: number; running: boolean }[] };
+	return windows.find((each) => each.window === window);
 }
 
 // A watch goes only once the session has taken its wake message. This harness runs its own worker, which messages from
@@ -115,7 +135,7 @@ it("follows a real terminal across a restart until its command finishes", { time
 });
 
 it("stops a watched command for a person", { timeout: 60_000 }, async () => {
-	await watched("sleep 600");
+	const window = await watched("sleep 600");
 	const [row] = await running();
 	assert.ok(row);
 	const { Monitor } = (await import(join(plugin, "monitor.ts"))) as typeof import("../monitor.ts");
@@ -124,4 +144,5 @@ it("stops a watched command for a person", { timeout: 60_000 }, async () => {
 		context,
 	);
 	await cleared();
+	while ((await listed(window))?.running) await setTimeout(500);
 });

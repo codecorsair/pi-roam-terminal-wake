@@ -14,7 +14,7 @@ Pi Roam's agents can run commands in terminals, but nothing wakes an agent when 
 - **Done** means the shell prompt returned or the terminal exited. An exit code is reported only when the terminal exits.
 - **Pass or fail is the agent's call**, read from the last output. No markers are added to commands.
 - **Silence and timeout** wake the agent once each, and the watch continues until the command is done.
-- **Stop** kills the terminal and its command at once and tells the agent a person did, so it does not wait forever. It needs the same machine access as typing in the terminal.
+- **Stop** kills the terminal and its command at once and tells the agent a person did, so it does not wait forever. It needs the same machine access as typing in the terminal. While its machine can't be connected to, Stop fails and the watch stays; a removed machine's watch is cleared without killing.
 - **A wake is retried until the session takes it.** A watch is removed only after that.
 - **Archived or removed sessions drop their watches.**
 - **The machine rule holds.** Watching needs the agents' Work on the machine, and output is left out once that is withdrawn.
