@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import type { KeptTerminals } from "@earendil-works/pi-roam/v1/server/environments";
+
+type OnData = Parameters<KeptTerminals["attach"]>[0]["onData"];
+
 import { followTerminal } from "../follow.ts";
 
 /** A kept terminal the test drives: what is in front of its shell, what it prints and how it ends. */
@@ -11,7 +14,7 @@ async function followed(deadline?: number) {
 	let fail = (_error: { code: string }) => {};
 	const seen: string[] = [];
 	const terminals = {
-		attach: async ({ onData }) => {
+		attach: async ({ onData }: { onData: OnData }) => {
 			print = (text) => onData(new TextEncoder().encode(text), 0);
 			return {
 				foreground: async () => ({ kind: front }),
