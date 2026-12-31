@@ -10,6 +10,7 @@ import {
 	obj,
 	opt,
 	type SessionId,
+	str,
 } from "@earendil-works/pi-roam/v1";
 import { AgentTools, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { TerminalToolsKind } from "@earendil-works/pi-roam/v1/terminals";
@@ -23,11 +24,18 @@ import {
 	switchesTools,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { SWITCHES, WakeToolsKind, Watcher, WatchInput, wakePlugin } from "./contract.ts";
+import { COMMAND_LABEL_CHARS, SWITCHES, WakeToolsKind, Watcher, WatchInput, wakePlugin } from "./contract.ts";
 import { TerminalTools } from "./terminals.ts";
 
 /** How long to wait for Pi Roam's terminals before taking its contract to have changed. */
 const CONNECT_MS = 10_000;
+
+/** The longest command a terminal takes. */
+const COMMAND_CHARS = 64 * 1024;
+
+/** `command`, cut to what is kept of it. */
+const label = (command: string) =>
+	command.length <= COMMAND_LABEL_CHARS ? command : `${command.slice(0, COMMAND_LABEL_CHARS - 1)}…`;
 
 /** What a tool switches thing's reference holds that is read here. */
 type SwitchesRef = {
@@ -89,7 +97,11 @@ export default defineFacet((host, self) => {
 				"With `window`, watches what already runs there, `command` shown to people. A command the shell runs " +
 				"itself (a builtin such as `read` or `wait`, a sourced script) looks finished: run it through `bash -c`. " +
 				"On Windows only an exit ends it.",
-			parameters: obj({ ...WatchInput, window: opt(WatchInput.window) }),
+			parameters: obj({
+				...WatchInput,
+				window: opt(WatchInput.window),
+				command: str({ min: 1, max: COMMAND_CHARS }),
+			}),
 			structuredOutputSchema: obj({ window: int() }),
 			replay: "unsafe",
 			// The card's link to the terminal, for a call inside a script, which keeps no details.
@@ -100,7 +112,10 @@ export default defineFacet((host, self) => {
 				const watchWindow = (window: number) =>
 					chord(
 						async (ctx) =>
-							(await ctx.get(Watcher, { session })).watch({ ...input, window, machine: location.machine }, ctx),
+							(await ctx.get(Watcher, { session })).watch(
+								{ ...input, command: label(input.command), window, machine: location.machine },
+								ctx,
+							),
 						context,
 					);
 				const { window } = input;

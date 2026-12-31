@@ -167,6 +167,17 @@ async function script(code: string) {
 
 const RUN_IN_BACKGROUND = 'return await tools.jbcode__terminal_wake__tools__watch({ command: "sleep 2" });';
 
+it("runs a command longer than its label, which is cut", { timeout: 60_000 }, async () => {
+	const command = `sleep 3; echo ${"x".repeat(300)}`;
+	const said = await script(
+		`return await tools.jbcode__terminal_wake__tools__watch({ command: ${JSON.stringify(command)} });`,
+	);
+	const [row] = await running();
+	assert.ok(row, said);
+	assert.equal(row.command, `${command.slice(0, 199)}…`);
+	await cleared();
+});
+
 it("starts no terminal while opening terminals is switched off", { timeout: 60_000 }, async () => {
 	const found = await script('return await tools.pi__things__workspace__things({ kind: "pi__terminals__tools" });');
 	const thing = found.match(/"thing":\s*"([^"]+)"/)?.[1];

@@ -20,10 +20,13 @@ export { wakePlugin } from "./plugin.ts";
 export const SWITCHES = ["watch"] as const;
 export const WakeToolsKind = wakePlugin.thing("tools", toolSwitches(SWITCHES, "Terminal Wake"));
 
+/** How much of a command is kept to show people and to name it in the wake message. */
+export const COMMAND_LABEL_CHARS = 200;
+
 /** What the agent says about a watch. */
 export const WatchInput = {
 	window: int({ min: 1 }),
-	command: str({ min: 1, max: 200 }),
+	command: str({ min: 1, max: COMMAND_LABEL_CHARS }),
 	idle: opt(int({ min: 5, max: 86_400 })),
 	timeout: opt(int({ min: 5, max: 86_400 })),
 };
