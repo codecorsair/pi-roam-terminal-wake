@@ -52,8 +52,7 @@ export function watchToolCard(self: FacetSelf): void {
 		hasResult: (call) => started(call) !== undefined,
 		result: TerminalCard,
 		// A row of its own only when it starts a terminal: watching a window has no card to show in the call's place.
-		standalone: (args) =>
-			args.kind === "object" ? args.value.window === undefined : !args.text.includes('"window"'),
-		item: TerminalCard,
+		// Cut arguments may have lost `window`; the card of a started terminal then shows at its script's place.
+		standalone: (args) => args.kind === "object" && args.value.window === undefined,
 	});
 }
