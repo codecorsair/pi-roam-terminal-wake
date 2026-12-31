@@ -1,4 +1,4 @@
-# Terminal Wake for Pi Roam
+# Terminal Wake
 
 Start a long command and let your agent stop working until there is something to see. Terminal Wake wakes the session's agent when a command in a terminal finishes, goes silent or times out. A chip below the composer lists what is being watched: open a command's terminal, or stop it.
 

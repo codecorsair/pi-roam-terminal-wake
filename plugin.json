@@ -3,6 +3,6 @@
 	"name": "jbcode.terminal-wake",
 	"version": "0.1.0",
 	"title": "Terminal Wake",
-	"description": "Wakes the agent when a command in a terminal finishes, goes silent or times out.",
+	"description": "Pi Roam plugin: wake the agent when a command in a terminal finishes, goes silent or times out.",
 	"requires": ["pi.harness", "pi.environments", "pi.sessions", "pi.terminals", "pi.transcript"]
 }
