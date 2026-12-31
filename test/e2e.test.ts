@@ -168,7 +168,8 @@ async function script(code: string) {
 const RUN_IN_BACKGROUND = 'return await tools.jbcode__terminal_wake__tools__watch({ command: "sleep 2" });';
 
 it("runs a command longer than its label, which is cut", { timeout: 60_000 }, async () => {
-	const command = `sleep 3; echo ${"x".repeat(300)}`;
+	// What it prints comes past the label's end, and differs from the typed line.
+	const command = `: ${"x".repeat(300)}; sleep 3; echo ran-$((6*7))`;
 	const said = await script(
 		`return await tools.jbcode__terminal_wake__tools__watch({ command: ${JSON.stringify(command)} });`,
 	);
@@ -176,6 +177,8 @@ it("runs a command longer than its label, which is cut", { timeout: 60_000 }, as
 	assert.ok(row, said);
 	assert.equal(row.command, `${command.slice(0, 199)}…`);
 	await cleared();
+	const window = said.match(/"window":\s*(\d+)/)?.[1];
+	assert.match(await script(`return await tools.pi__terminals__tools__capture({ window: ${window} });`), /ran-42/);
 });
 
 it("starts no terminal while opening terminals is switched off", { timeout: 60_000 }, async () => {

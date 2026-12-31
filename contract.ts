@@ -23,6 +23,10 @@ export const WakeToolsKind = wakePlugin.thing("tools", toolSwitches(SWITCHES, "T
 /** How much of a command is kept to show people and to name it in the wake message. */
 export const COMMAND_LABEL_CHARS = 200;
 
+/** `command`, cut to what is kept of it. */
+export const commandLabel = (command: string) =>
+	command.length <= COMMAND_LABEL_CHARS ? command : `${command.slice(0, COMMAND_LABEL_CHARS - 1)}…`;
+
 /** What the agent says about a watch. */
 export const WatchInput = {
 	window: int({ min: 1 }),

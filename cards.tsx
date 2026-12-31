@@ -7,7 +7,7 @@ import type { TerminalSubject } from "@earendil-works/pi-roam/v1/terminals";
 import { OpenInFullIcon, TerminalIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { TerminalsPane } from "@earendil-works/pi-roam/v1/web/terminals";
 import { type CardCall, type ItemCall, toolCard, useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
-import { WakeToolsKind } from "./contract.ts";
+import { commandLabel, WakeToolsKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./web.module.css";
 
@@ -42,7 +42,8 @@ function TerminalCard({ call }: { readonly call: ItemCall }) {
 
 export function watchToolCard(self: FacetSelf): void {
 	const label = (verb: "cardWatched" | "cardWatching") => (call: CardCall) => {
-		const command = call.args.kind === "object" ? String(call.args.value.command ?? "") : "";
+		const given = call.args.kind === "object" ? call.args.value.command : undefined;
+		const command = commandLabel(String(call.subject?.command ?? given ?? ""));
 		return { kind: "command" as const, verb: messages.message(verb, command), object: command };
 	};
 	toolCard(self, agentTool(WakeToolsKind.name, "watch"), {

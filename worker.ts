@@ -24,7 +24,7 @@ import {
 	switchesTools,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { COMMAND_LABEL_CHARS, SWITCHES, WakeToolsKind, Watcher, WatchInput, wakePlugin } from "./contract.ts";
+import { commandLabel, SWITCHES, WakeToolsKind, Watcher, WatchInput, wakePlugin } from "./contract.ts";
 import { TerminalTools } from "./terminals.ts";
 
 /** How long to wait for Pi Roam's terminals before taking its contract to have changed. */
@@ -32,10 +32,6 @@ const CONNECT_MS = 10_000;
 
 /** The longest command a terminal takes. */
 const COMMAND_CHARS = 64 * 1024;
-
-/** `command`, cut to what is kept of it. */
-const label = (command: string) =>
-	command.length <= COMMAND_LABEL_CHARS ? command : `${command.slice(0, COMMAND_LABEL_CHARS - 1)}…`;
 
 /** What a tool switches thing's reference holds that is read here. */
 type SwitchesRef = {
@@ -104,8 +100,12 @@ export default defineFacet((host, self) => {
 			}),
 			structuredOutputSchema: obj({ window: int() }),
 			replay: "unsafe",
-			// The card's link to the terminal, for a call inside a script, which keeps no details.
-			subject: (_args, outcome) => (outcome?.details ?? {}) as Record<string, string | number>,
+			// What the card of a call inside a script keeps: its label, as long arguments are cut, and the link to the
+			// terminal, as it keeps no details.
+			subject: (args, outcome) => ({
+				command: commandLabel((args as { command: string }).command),
+				...((outcome?.details ?? {}) as Record<string, string | number>),
+			}),
 			execute: async (input, api, context) => {
 				const location = await harness.value?.location(conversationKey(api.conversationId), context);
 				if (location === undefined) throw invalid("args", "terminal wake: no machine here");
@@ -113,7 +113,7 @@ export default defineFacet((host, self) => {
 					chord(
 						async (ctx) =>
 							(await ctx.get(Watcher, { session })).watch(
-								{ ...input, command: label(input.command), window, machine: location.machine },
+								{ ...input, command: commandLabel(input.command), window, machine: location.machine },
 								ctx,
 							),
 						context,
