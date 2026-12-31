@@ -1,6 +1,6 @@
 # Terminal Wake
 
-Status: accepted, 31 December 2026. Built.
+Status: accepted, 31 December 2026. Built. Extended by [background-watch](background-watch-31DEC2026.md): `watch` can also start the command.
 
 ## Problem
 

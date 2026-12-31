@@ -1,7 +1,7 @@
 // The chip by the composer: the session's watched commands, each opening its terminal or stopping it.
 
 import { Chip, IconButton } from "@earendil-works/elanor-react";
-import { defineFacet, formatNumber, type SessionId, Translations } from "@earendil-works/pi-roam/v1";
+import { defineFacet, type SessionId, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	CheckRow,
 	CloseIcon,
@@ -16,27 +16,16 @@ import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { TerminalsPane } from "@earendil-works/pi-roam/v1/web/terminals";
 import { type ComposerButtonProps, composerPart, useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
+import { watchToolCard } from "./cards.tsx";
 import { SessionWatches, SWITCHES, WakeToolsKind, type WatchRow, wakePlugin } from "./contract.ts";
+import { messages } from "./messages.ts";
 import styles from "./web.module.css";
 
 const READ_WATCHES = ["watches"] as const;
 
-const messages = wakePlugin.messages({
-	en: {
-		chip: (count: number) => `Watching ${formatNumber(count)}`,
-		title: "Watched commands",
-		open: (command: string) => `Open the terminal of ${command}`,
-		stop: (command: string) => `Stop ${command}`,
-		quiet: (time: string) => `quiet ${time}`,
-		toolsTitle: "Terminal Wake",
-		toolsNote: "Agents can be woken when a command in a terminal finishes. This switch controls the agent tool.",
-		toolsHidden: "Agents here and below can't watch terminals.",
-		toolWatch: "Watch a terminal",
-	},
-});
-
 export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
+	watchToolCard(self);
 	composerPart(self, { slot: "below", part: wakePlugin.id("chip"), component: WatchChip });
 	switchesPage(self, WakeToolsKind, {
 		makeRow: CheckRow,

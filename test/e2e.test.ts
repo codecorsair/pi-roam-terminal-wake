@@ -2,14 +2,15 @@
 // how its terminals plugin names kept terminals, which the watch relies on.
 
 import assert from "node:assert/strict";
-import { appendFile, cp, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
+import { appendFile, cp, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { after, before, it } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, type FolderPath } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type FolderPath, type ThingId } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { TerminalToolsKind } from "@earendil-works/pi-roam/v1/terminals";
 import {
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
@@ -137,6 +138,56 @@ it("follows a real terminal across a restart until its command finishes", { time
 	await cleared();
 });
 
+it("runs a command in the background and watches it", { timeout: 60_000 }, async () => {
+	harness.respond([
+		fauxAssistantMessage(
+			[
+				fauxToolCall("codemode", {
+					code: 'return await tools.jbcode__terminal_wake__tools__watch({ command: "sleep 8" });',
+				}),
+			],
+			{ stopReason: "toolUse" },
+		),
+		fauxAssistantMessage([fauxText("Waiting.")]),
+	]);
+	await harness.ask("Run sleep 8 in the background.", context);
+	assert.equal((await running()).length, 1, harness.results().at(-1)?.text);
+	await cleared();
+});
+
+/** Has the agent run `code` in one script, and answers what it said. */
+async function script(code: string) {
+	harness.respond([
+		fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("Done.")]),
+	]);
+	await harness.ask("Do it.", context);
+	return harness.results().at(-1)?.text ?? "";
+}
+
+const RUN_IN_BACKGROUND = 'return await tools.jbcode__terminal_wake__tools__watch({ command: "sleep 2" });';
+
+it("starts no terminal while opening terminals is switched off", { timeout: 60_000 }, async () => {
+	const found = await script('return await tools.pi__things__workspace__things({ kind: "pi__terminals__tools" });');
+	const thing = found.match(/"thing":\s*"([^"]+)"/)?.[1];
+	assert.ok(thing, found);
+	const setOpen = (on: boolean) =>
+		server.host.root(async (ctx) => {
+			await (
+				await ctx.get(TerminalToolsKind.contract, { thing: thing as ThingId, workspace: harness.workspace })
+			).switchTool?.({ tool: "open", on }, ctx);
+		}, context);
+	await setOpen(false);
+	try {
+		// The worker hears of the switch a moment later.
+		await setTimeout(2000);
+		assert.match(await script(RUN_IN_BACKGROUND), /switched off/);
+		assert.deepEqual(await running(), []);
+	} finally {
+		await setOpen(true);
+	}
+});
+
 it("stops a watched command for a person", { timeout: 60_000 }, async () => {
 	const window = await watched("sleep 600");
 	const [row] = await running();
@@ -148,4 +199,12 @@ it("stops a watched command for a person", { timeout: 60_000 }, async () => {
 	);
 	await cleared();
 	while ((await listed(window))?.running) await setTimeout(500);
+});
+
+it("fails instead of hanging when Pi Roam's terminals contract differs", { timeout: 60_000 }, async () => {
+	const contract = join(plugin, "terminals.ts");
+	await writeFile(contract, (await readFile(contract, "utf8")).replace("version: 1", "version: 2"));
+	await server.apply(context);
+	await harness.reload(context);
+	assert.match(await script(RUN_IN_BACKGROUND), /can't start a terminal on this version/);
 });

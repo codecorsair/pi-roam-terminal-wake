@@ -1,3 +1,10 @@
+/* The terminal card, as wide as the transcript's column. */
+.card {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	max-inline-size: none;
+}
+
 .chip {
 	gap: 0.375rem;
 	cursor: pointer;
